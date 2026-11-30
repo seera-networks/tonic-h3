@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, sync::Arc};
 
-use h3_util::msquic::msquic_h3::msquic;
+use h3_util::msquic::msquic_h3::{self, msquic};
 use h3_util::quinn::h3_quinn::quinn::{self};
 use h3_util::{client::H3Connector, s2n::s2n_quic, server::H3Acceptor};
 use http::Uri;
@@ -26,7 +26,19 @@ mod mix;
 mod cert_error;
 
 #[cfg(test)]
-mod quiche;
+mod failover;
+
+#[cfg(test)]
+mod buffered_reconnect;
+
+#[cfg(test)]
+mod cancel_reset;
+
+#[cfg(test)]
+mod uri_boundary;
+
+#[cfg(test)]
+mod goaway_reconnect;
 
 pub mod cert_gen;
 
@@ -203,15 +215,58 @@ pub fn run_test_s2n_server(
     (h, listen_addr)
 }
 
+// returns handle and listening addr
+pub fn run_test_quiche_server(
+    in_addr: SocketAddr,
+    token: CancellationToken,
+) -> (tokio::task::JoinHandle<()>, SocketAddr) {
+    use h3_util::quiche_h3::H3QuicheServerConfig;
+
+    let (cert_path, key_path) = crate::cert_gen::make_test_cert_files("test_quiche", true);
+
+    // Bind synchronously via std so we can read the real local addr before
+    // handing the socket to the acceptor. `from_std` requires the ambient
+    // Tokio runtime, which is present because this helper is called from the
+    // `#[tokio::test]` async body.
+    let std_socket = std::net::UdpSocket::bind(in_addr).expect("bind udp socket");
+    let listen_addr = std_socket.local_addr().unwrap();
+    std_socket.set_nonblocking(true).unwrap();
+    let socket = tokio::net::UdpSocket::from_std(std_socket).expect("udp socket from_std");
+
+    let config = H3QuicheServerConfig {
+        cert_path: cert_path.to_string_lossy().into_owned(),
+        key_path: key_path.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let acceptor = tonic_h3::quiche::H3QuicheAcceptor::new(socket, &config)
+        .expect("failed to bind quiche acceptor");
+    // Take a shutdown handle before the acceptor is moved into the serving task.
+    let endpoint = acceptor.endpoint();
+    let h_sv = run_test_server(acceptor, token);
+
+    let h = tokio::spawn(async move {
+        h_sv.await
+            .expect("cannot join")
+            .expect("tonic server failed");
+        // Drain live connection workers so the UDP port is released promptly and
+        // can be rebound (see H3QuicheEndpoint::wait_idle docs).
+        endpoint.close(h3::error::Code::H3_NO_ERROR, b"svr shutdown");
+        endpoint.wait_idle().await;
+        tracing::debug!("test quiche server ended");
+    });
+
+    (h, listen_addr)
+}
+
 // #[cfg(target_os = "windows")]
 pub mod msquic_util {
     use std::net::SocketAddr;
 
     use h3_util::msquic::msquic_h3::{
-        Listener,
+        Listener, Registration,
         msquic::{
-            self, BufferRef, Configuration, Credential, CredentialConfig, CredentialFlags,
-            Registration, RegistrationConfig, Settings,
+            self, BufferRef, Credential, CredentialConfig, CredentialFlags, RegistrationConfig,
+            Settings,
         },
     };
     use h3_util::msquic::server::H3MsQuicAcceptor;
@@ -295,7 +350,7 @@ pub mod msquic_util {
 
         let app_name = String::from("testapp_server");
         let reg = Registration::new(&RegistrationConfig::default().set_app_name(app_name)).unwrap();
-        let config = Configuration::open(&reg, &alpn, Some(&settings)).unwrap();
+        let config = reg.open_configuration(&alpn, Some(&settings)).unwrap();
 
         let cred_config = CredentialConfig::new()
             .set_credential_flags(CredentialFlags::NO_CERTIFICATE_VALIDATION)
@@ -332,17 +387,24 @@ pub mod msquic_util {
             h_sv.await
                 .expect("cannot join")
                 .expect("tonic server failed");
-            // This is required for msquic to clean up.
+            // Teardown recipe (see msquic-h3 registration-wait-idle-design.md):
+            // shutdown -> wait_idle -> drop config -> drop registration.
+            //
+            // `acceptor.shutdown()` only stops the listener (no new accepts); it
+            // does not close accepted connections. `reg.shutdown()` shuts down
+            // all accepted connections and stops listeners, so `wait_idle` can
+            // resolve without depending on the client closing first.
             acceptor_cp.shutdown().await;
-            // config is closed after listener
+            reg.shutdown();
+            // Drop the listener guard: `wait_idle` cannot resolve while a
+            // listener is alive.
             std::mem::drop(acceptor_cp);
+            // Wait for the listener and all accepted connections to release the
+            // registration rundown so the final drop does not block the runtime.
+            reg.wait_idle().await;
+            // config is closed after listener, registration last.
             std::mem::drop(config_cp);
-            let th = std::thread::spawn(move || {
-                std::mem::drop(reg);
-            });
-            while !th.is_finished() {
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            }
+            std::mem::drop(reg);
             tracing::debug!("test server ended")
         });
 
@@ -358,13 +420,7 @@ pub mod msquic_util {
     ) {
         let (reg, config) = crate::make_test_msquic_client_parts();
 
-        let msquic_waiter = h3_util::msquic::client::H3MsQuicClientWaiter::default();
-        let cc = h3_util::msquic::client::H3MsQuicConnector::new(
-            config,
-            reg.clone(),
-            uri.clone(),
-            msquic_waiter.clone(),
-        );
+        let cc = h3_util::msquic::client::H3MsQuicConnector::new(config, reg.clone(), uri.clone());
 
         let h = tokio::spawn(async move {
             token.cancelled().await;
@@ -372,9 +428,9 @@ pub mod msquic_util {
             // signify to close all connections on this registration.
             reg.shutdown();
             tracing::debug!("client registration shutdown completed.");
-            // TODO: Sometimes the test is still stuck here.
-            msquic_waiter.wait_shutdown().await;
-            // If connections are not yet closed this will stuck.
+            // Wait for all connections to release the registration rundown so the
+            // subsequent drop (RegistrationClose) does not block the runtime.
+            reg.wait_idle().await;
             std::mem::drop(reg);
             tracing::debug!("client registration dropped.");
         });
@@ -498,10 +554,11 @@ pub fn make_test_s2n_client_endpoint() -> s2n_quic::Client {
         .unwrap()
 }
 
-pub fn make_test_msquic_client_parts() -> (Arc<msquic::Registration>, Arc<msquic::Configuration>) {
+pub fn make_test_msquic_client_parts() -> (Arc<msquic_h3::Registration>, Arc<msquic::Configuration>)
+{
     let app_name = String::from("testapp_client");
-    let config = msquic::RegistrationConfig::new().set_app_name(app_name);
-    let reg = msquic::Registration::new(&config).unwrap();
+    let reg_config = msquic::RegistrationConfig::new().set_app_name(app_name);
+    let reg = msquic_h3::Registration::new(&reg_config).unwrap();
 
     let alpn = msquic::BufferRef::from("h3");
     // create an client
@@ -510,7 +567,9 @@ pub fn make_test_msquic_client_parts() -> (Arc<msquic::Registration>, Arc<msquic
         .set_IdleTimeoutMs(1000)
         .set_PeerBidiStreamCount(10)
         .set_PeerUnidiStreamCount(10);
-    let client_config = msquic::Configuration::open(&reg, &[alpn], Some(&client_settings)).unwrap();
+    let client_config = reg
+        .open_configuration(&[alpn], Some(&client_settings))
+        .unwrap();
     {
         let cred_config = msquic::CredentialConfig::new_client()
             .set_credential_flags(msquic::CredentialFlags::NO_CERTIFICATE_VALIDATION);
@@ -556,6 +615,29 @@ pub fn run_s2n_client(
         // s2n does not support close.
         tracing::debug!("client endpoint canancl");
         s2n_ep.wait_idle().await.unwrap();
+    });
+    (h, cc)
+}
+
+/// run quiche client in background.
+/// token cancel completes the returned handle.
+pub fn run_quiche_client(
+    uri: Uri,
+    token: CancellationToken,
+) -> (tokio::task::JoinHandle<()>, impl H3Connector) {
+    use h3_util::quiche_h3::H3QuicheClientConfig;
+
+    // Self-signed loopback test cert: do not verify the server certificate.
+    let config = H3QuicheClientConfig {
+        verify_peer: false,
+        ..Default::default()
+    };
+    let cc = tonic_h3::quiche::H3QuicheConnector::new(uri.clone(), "localhost".to_string(), config);
+
+    let h = tokio::spawn(async move {
+        token.cancelled().await;
+        // quiche connector holds no persistent endpoint; nothing to close.
+        tracing::debug!("quiche client cancelled");
     });
     (h, cc)
 }

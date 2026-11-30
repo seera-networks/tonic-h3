@@ -1,6 +1,6 @@
 [package]
 name = "h3-util"
-version = "0.0.5"
+version = "0.0.6"
 edition.workspace = true
 authors = ["youyuanwu@outlook.com"]
 description = "h3 utilities for tonic-h3"
@@ -16,16 +16,16 @@ quinn = ["dep:h3-quinn"]
 msquic = ["dep:msquic-h3"]
 msquic-async = ["dep:h3-msquic-async"]
 s2n-quic = ["dep:s2n-quic"]
-quiche = ["dep:tokio-quiche"]
+quiche = ["dep:quiche-h3"]
 tracing = []
 
 [lib]
 test = false
 
 [dependencies]
-h3.workspace = true
+h3 = { workspace = true, features = ["i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
 hyper.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync", "macros", "rt", "net"] }
 tracing.workspace = true
 futures.workspace = true
 tower.workspace = true
@@ -36,4 +36,4 @@ h3-quinn = { workspace = true, optional = true }
 h3-msquic-async = { workspace = true, optional = true }
 msquic-h3 = { workspace = true, optional = true }
 s2n-quic = { workspace = true, optional = true }
-tokio-quiche = { workspace = true, optional = true }
+quiche-h3 = { workspace = true, optional = true }

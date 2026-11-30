@@ -10,7 +10,7 @@ rcgen.workspace = true
 rustls.workspace = true
 serial_test.workspace = true
 test-log.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["full"] }
 tokio-util.workspace = true
 tonic-h3 = {workspace = true, features = ["quinn", "msquic", "s2n-quic", "quiche"]}
 tonic.workspace = true
@@ -18,6 +18,7 @@ tonic-prost.workspace = true
 tracing-subscriber.workspace = true
 tracing.workspace = true
 h3-util.workspace = true
+h3.workspace = true
 axum.workspace = true
 axum-h3.workspace = true
 http-body-util.workspace = true
@@ -28,11 +29,6 @@ quinn = { workspace = true, default-features = false, features = ["aws-lc-rs", "
 msquic.workspace = true
 futures.workspace = true
 hyper.workspace = true
-
-# quiche examples
-futures-util.workspace = true
-http-body.workspace = true
-tokio-quiche.workspace = true
 
 [features]
 llvm-cov-mode = []
