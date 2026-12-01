@@ -1,4 +1,4 @@
-//! `h3_util::client::prefer_family`: which family an unconnected
+//! `seera_h3_util::client::prefer_family`: which family an unconnected
 //! (direct-path) connection tries first when the name resolves to both.
 //!
 //! **Why a caller would care.** A direct path is opened from the relay leg's
@@ -14,7 +14,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use h3_util::client::{AddressFamily, first_routable, prefer_family};
+use seera_h3_util::client::{AddressFamily, first_routable, prefer_family};
 
 const UNROUTABLE4: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), 4433);
 const LOOPBACK4: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4433);
