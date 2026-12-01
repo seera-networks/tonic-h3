@@ -214,21 +214,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "axum-h3"
-version = "0.0.6"
-dependencies = [
- "axum",
- "futures",
- "hyper",
- "hyper-util",
- "seera-h3",
- "seera-h3-util",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
 name = "backtrace"
 version = "0.3.76"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2914,6 +2899,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "seera-axum-h3"
+version = "0.0.7-p1"
+dependencies = [
+ "axum",
+ "futures",
+ "hyper",
+ "hyper-util",
+ "seera-h3",
+ "seera-h3-util",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
 name = "seera-h3"
 version = "0.0.9-p1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3661,10 +3661,10 @@ dependencies = [
 name = "tonic-h3"
 version = "0.0.6"
 dependencies = [
- "axum-h3",
  "futures",
  "http",
  "hyper",
+ "seera-axum-h3",
  "seera-h3-util",
  "tonic",
  "tower",
@@ -3703,7 +3703,6 @@ name = "tonic-h3-test"
 version = "0.1.0"
 dependencies = [
  "axum",
- "axum-h3",
  "futures",
  "http",
  "http-body-util",
@@ -3713,6 +3712,7 @@ dependencies = [
  "quinn",
  "rcgen",
  "rustls",
+ "seera-axum-h3",
  "seera-h3",
  "seera-h3-util",
  "serial_test",

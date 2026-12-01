@@ -49,4 +49,4 @@ quiche-h3 = "0.0.4"
 # crates in this workspace
 tonic-h3 = { path = "tonic-h3" }
 h3-util = { package = "seera-h3-util", version = "0.0.7-p1", path = "h3-util" , default-features = false }
-axum-h3 = { version = "0.0.6", path = "axum-h3" }
+axum-h3 = { package = "seera-axum-h3", version = "0.0.7-p1", path = "axum-h3" }
