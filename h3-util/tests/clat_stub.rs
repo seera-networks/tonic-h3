@@ -1,4 +1,4 @@
-//! `h3_util::client::is_clat_stub`: whether a local address names a
+//! `seera_h3_util::client::is_clat_stub`: whether a local address names a
 //! CLAT/464XLAT translator rather than a real interface.
 //!
 //! The predicate decides, inside the msquic-async connector, whether an
@@ -8,7 +8,7 @@
 
 use std::net::SocketAddr;
 
-use h3_util::client::is_clat_stub;
+use seera_h3_util::client::is_clat_stub;
 
 fn addr(s: &str) -> SocketAddr {
     s.parse().unwrap()

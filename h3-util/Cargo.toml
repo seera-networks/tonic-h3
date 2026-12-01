@@ -1,10 +1,10 @@
 [package]
-name = "h3-util"
-version = "0.0.6"
+name = "seera-h3-util"
+version = "0.0.7-p1"
 edition.workspace = true
-authors = ["youyuanwu@outlook.com"]
-description = "h3 utilities for tonic-h3"
-repository = "https://github.com/youyuanwu/tonic-h3"
+authors = ["youyuanwu@outlook.com", "SEERA Networks"]
+description = "Fork of h3-util (h3 utilities for tonic-h3) built on seera-h3, with an msquic-async backend"
+repository = "https://github.com/seera-networks/tonic-h3"
 readme = "./README.md"
 license = "MIT"
 categories = ["web-programming", "network-programming"]

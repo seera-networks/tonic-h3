@@ -5,9 +5,8 @@ package.edition = "2024"
 
 [workspace.dependencies]
 futures = "0.3"
-#h3 = { version = "0.0.8" }
-h3 = { git = "https://github.com/hyperium/h3", rev = "c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1" }
-h3-quinn = { git = "https://github.com/hyperium/h3", rev = "c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1" }
+h3 = { package = "seera-h3", version = "0.0.9-p1" }
+h3-quinn = { package = "seera-h3-quinn", version = "0.0.11-p1" }
 http = "1"
 hyper = { version = "1" , default-features = false}
 hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
@@ -31,7 +30,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 trait-variant = "0.1"
 s2n-quic = { version = "1", default-features = false, features = ["provider-tls-rustls", "provider-address-token-default"] }
 msquic-h3 = { version = "0.0.7", features = [] }
-h3-msquic-async = { path = "../msquic-async-rs/h3-msquic-async", default-features = false, features = ["msquic-seera", "datagram"] }
+h3-msquic-async = { version = "0.5.0", path = "../msquic-async-rs/h3-msquic-async", default-features = false, features = ["msquic-seera", "datagram"] }
 msquic = { version = "2.5.1-beta", default-features = false, features = ["src"] }
 
 axum = {version = "0.8", default-features = false}
@@ -49,12 +48,5 @@ quiche-h3 = "0.0.4"
 
 # crates in this workspace
 tonic-h3 = { path = "tonic-h3" }
-h3-util = { version = "0.0.6", path = "h3-util" , default-features = false }
+h3-util = { package = "seera-h3-util", version = "0.0.7-p1", path = "h3-util" , default-features = false }
 axum-h3 = { version = "0.0.6", path = "axum-h3" }
-
-# One h3 for the whole graph. The workspace takes h3 from git (for the
-# h3-datagram fix in c916ed5), while msquic-h3 and quiche-h3 ask for the
-# crates.io 0.0.8; without this they get a second h3 whose quic traits the
-# workspace's do not satisfy, and the msquic and quiche features do not build.
-[patch.crates-io]
-h3 = { git = "https://github.com/hyperium/h3", rev = "c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1" }

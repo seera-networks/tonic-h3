@@ -1,4 +1,4 @@
-//! `h3_util::client::first_routable`: which resolved address an unconnected
+//! `seera_h3_util::client::first_routable`: which resolved address an unconnected
 //! (direct-path) connection is pinned to.
 //!
 //! The broadcast address stands in for "a family this host cannot use": a
@@ -8,7 +8,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
-use h3_util::client::first_routable;
+use seera_h3_util::client::first_routable;
 
 const UNROUTABLE: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::BROADCAST), 4433);
 const LOOPBACK4: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 4433);
