@@ -219,10 +219,10 @@ version = "0.0.6"
 dependencies = [
  "axum",
  "futures",
- "h3",
- "h3-util",
  "hyper",
  "hyper-util",
+ "seera-h3",
+ "seera-h3-util",
  "tokio",
  "tower",
  "tracing",
@@ -1212,7 +1212,8 @@ dependencies = [
 [[package]]
 name = "h3"
 version = "0.0.8"
-source = "git+https://github.com/hyperium/h3?rev=c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1#c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10872b55cfb02a821b69dc7cf8dc6a71d6af25eb9a79662bec4a9d016056b3be"
 dependencies = [
  "bytes",
  "fastrand",
@@ -1223,56 +1224,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "h3-datagram"
-version = "0.0.2"
-source = "git+https://github.com/hyperium/h3?rev=c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1#c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1"
-dependencies = [
- "bytes",
- "h3",
-]
-
-[[package]]
 name = "h3-msquic-async"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bytes",
  "futures",
- "h3",
- "h3-datagram",
  "msquic-async",
+ "seera-h3",
+ "seera-h3-datagram",
  "tokio",
  "tokio-util",
-]
-
-[[package]]
-name = "h3-quinn"
-version = "0.0.10"
-source = "git+https://github.com/hyperium/h3?rev=c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1#c916ed5af1c6818c74fb86cc05a18e51ecc1fcb1"
-dependencies = [
- "bytes",
- "futures-util",
- "h3",
- "quinn",
- "tokio-util",
-]
-
-[[package]]
-name = "h3-util"
-version = "0.0.6"
-dependencies = [
- "bytes",
- "futures",
- "h3",
- "h3-msquic-async",
- "h3-quinn",
- "hyper",
- "hyper-util",
- "msquic-h3",
- "quiche-h3",
- "s2n-quic",
- "tokio",
- "tower",
- "tracing",
 ]
 
 [[package]]
@@ -1875,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "msquic-async"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "futures-io",
@@ -2953,6 +2914,62 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "seera-h3"
+version = "0.0.9-p1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ce15082b70ed76a84fb4b0d5515d099b99794b76fe31162f803e122cf13ecc3"
+dependencies = [
+ "bytes",
+ "fastrand",
+ "futures-util",
+ "http",
+ "pin-project-lite",
+ "tokio",
+]
+
+[[package]]
+name = "seera-h3-datagram"
+version = "0.0.3-p1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bab8e252c85c31b3758c1c99d6c9c489628415e8001a84bc05898c867dc8c38"
+dependencies = [
+ "bytes",
+ "seera-h3",
+]
+
+[[package]]
+name = "seera-h3-quinn"
+version = "0.0.11-p1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "355ed8a072de143e52a3abd4b01e92c69d630a1875254709d04466d34432f39a"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "quinn",
+ "seera-h3",
+ "tokio-util",
+]
+
+[[package]]
+name = "seera-h3-util"
+version = "0.0.6"
+dependencies = [
+ "bytes",
+ "futures",
+ "h3-msquic-async",
+ "hyper",
+ "hyper-util",
+ "msquic-h3",
+ "quiche-h3",
+ "s2n-quic",
+ "seera-h3",
+ "seera-h3-quinn",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
 name = "seera-msquic"
 version = "2.7.0-beta"
 dependencies = [
@@ -3646,9 +3663,9 @@ version = "0.0.6"
 dependencies = [
  "axum-h3",
  "futures",
- "h3-util",
  "http",
  "hyper",
+ "seera-h3-util",
  "tonic",
  "tower",
 ]
@@ -3660,8 +3677,6 @@ dependencies = [
  "bytes",
  "clap",
  "futures",
- "h3",
- "h3-util",
  "hdrhistogram",
  "http",
  "msquic",
@@ -3669,6 +3684,8 @@ dependencies = [
  "quinn",
  "rcgen",
  "rustls",
+ "seera-h3",
+ "seera-h3-util",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -3688,8 +3705,6 @@ dependencies = [
  "axum",
  "axum-h3",
  "futures",
- "h3",
- "h3-util",
  "http",
  "http-body-util",
  "hyper",
@@ -3698,6 +3713,8 @@ dependencies = [
  "quinn",
  "rcgen",
  "rustls",
+ "seera-h3",
+ "seera-h3-util",
  "serial_test",
  "test-log",
  "tokio",
