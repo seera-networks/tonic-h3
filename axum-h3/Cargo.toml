@@ -1,11 +1,11 @@
 [package]
-name = "axum-h3"
-version = "0.0.6"
+name = "seera-axum-h3"
+version = "0.0.7-p1"
 edition.workspace = true
 license = "MIT"
-authors = ["youyuanwu@outlook.com"]
-repository = "https://github.com/youyuanwu/tonic-h3"
-description = "HTTP/3 for axum"
+authors = ["youyuanwu@outlook.com", "SEERA Networks"]
+repository = "https://github.com/seera-networks/tonic-h3"
+description = "Fork of axum-h3 (HTTP/3 for axum) built on seera-h3 and seera-h3-util"
 categories = ["web-programming", "network-programming"]
 keywords = ["axum", "h3"]
 readme = "README.md"
