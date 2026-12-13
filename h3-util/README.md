@@ -48,7 +48,7 @@ No backend is enabled by default; enable the one you need.
 
 ```toml
 [dependencies]
-h3-util = { package = "seera-h3-util", version = "0.0.7-p1", default-features = false, features = ["quinn"] }
+h3-util = { package = "seera-h3-util", version = "0.0.7-p2", default-features = false, features = ["quinn"] }
 ```
 
 Renaming the dependency to `h3-util` keeps the `h3_util::` paths of upstream code working. Where your own code names `h3` types, depend on `seera-h3` (renamed to `h3` the same way) rather than `h3`, so that they are the same types this crate uses.

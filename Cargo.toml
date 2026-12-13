@@ -30,7 +30,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 trait-variant = "0.1"
 s2n-quic = { version = "1", default-features = false, features = ["provider-tls-rustls", "provider-address-token-default"] }
 msquic-h3 = { version = "0.0.7", features = [] }
-h3-msquic-async = { version = "0.5.0", path = "../msquic-async-rs/h3-msquic-async", default-features = false, features = ["msquic-seera", "datagram"] }
+h3-msquic-async = { version = "0.5.1", path = "../msquic-async-rs/h3-msquic-async", default-features = false, features = ["msquic-seera", "datagram"] }
 msquic = { version = "2.5.1-beta", default-features = false, features = ["src"] }
 
 axum = {version = "0.8", default-features = false}
@@ -48,5 +48,5 @@ quiche-h3 = "0.0.4"
 
 # crates in this workspace
 tonic-h3 = { path = "tonic-h3" }
-h3-util = { package = "seera-h3-util", version = "0.0.7-p1", path = "h3-util" , default-features = false }
+h3-util = { package = "seera-h3-util", version = "0.0.7-p2", path = "h3-util" , default-features = false }
 axum-h3 = { package = "seera-axum-h3", version = "0.0.7-p1", path = "axum-h3" }
