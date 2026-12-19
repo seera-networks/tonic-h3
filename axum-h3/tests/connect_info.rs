@@ -158,7 +158,7 @@ async fn failing_connect_info_drops_only_the_connection() {
             .await
     });
 
-    // Each connection is dropped once accepted, so the peer sees it close...
+    // Each connection is closed with H3_INTERNAL_ERROR once accepted...
     let client = client_endpoint(cert);
     for _ in 0..2 {
         let conn = client
@@ -166,7 +166,13 @@ async fn failing_connect_info_drops_only_the_connection() {
             .unwrap()
             .await
             .unwrap();
-        conn.closed().await;
+        match conn.closed().await {
+            quinn::ConnectionError::ApplicationClosed(close) => {
+                assert_eq!(close.error_code, quinn::VarInt::from_u32(0x102));
+                assert_eq!(&close.reason[..], b"connect info failed");
+            }
+            error => panic!("expected an application close, got {error:?}"),
+        }
     }
     // ...while the server keeps running until it is told to stop.
     assert!(!serving.is_finished());

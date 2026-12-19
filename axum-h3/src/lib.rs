@@ -42,6 +42,7 @@
 use std::{future::Future, marker::PhantomData};
 
 use axum::{body::Bytes, extract::ConnectInfo};
+use h3::{error::Code, quic::OpenStreams};
 use h3_util::{
     server::{H3Acceptor, H3Connected, H3IncomingAcceptor},
     server_body::H3IncomingServer,
@@ -92,14 +93,20 @@ where
 
     async fn next(&mut self) -> Result<Option<(AC::CONN, ConnectInfo<C>)>, h3_util::Error> {
         loop {
-            let Some((conn, incoming)) = self.0.accept_incoming().await? else {
+            let Some((mut conn, incoming)) = self.0.accept_incoming().await? else {
                 return Ok(None);
             };
             match C::connect_info(&incoming) {
                 Ok(info) => return Ok(Some((conn, ConnectInfo(info)))),
                 Err(e) => {
-                    // Drop this connection only; keep accepting others.
-                    tracing::warn!("connect info failed, dropping connection: {e}");
+                    // Close this connection only; keep accepting others.
+                    // Close it explicitly rather than just dropping it: a
+                    // dropped quinn connection closes with code 0, which is
+                    // not an HTTP/3 error code, and an msquic-async one stays
+                    // open while another clone of its handle lives (e.g. one
+                    // sent on the acceptor's channel).
+                    tracing::warn!("connect info failed, closing connection: {e}");
+                    conn.close(Code::H3_INTERNAL_ERROR, b"connect info failed");
                 }
             }
         }
@@ -305,7 +312,8 @@ impl H3Router {
     /// handle to it with [`H3Connected::connect_info`] and then cloned into
     /// each request on that connection, where handlers read it with axum's
     /// [`ConnectInfo`] extractor. A connection for which `connect_info`
-    /// fails is dropped; the server keeps accepting others.
+    /// fails is closed with `H3_INTERNAL_ERROR`; the server keeps accepting
+    /// others.
     ///
     /// `C` can be [`std::net::SocketAddr`] for the peer's address, or your
     /// own type implementing [`H3Connected`]. QUIC connections can migrate,
