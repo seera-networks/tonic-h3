@@ -22,6 +22,7 @@
 //! [`h3_util::server::H3Acceptor`]:
 //!
 //! ```no_run
+//! # use seera_axum_h3 as axum_h3;
 //! use axum::{routing::get, Router};
 //! use axum_h3::H3Router;
 //! use h3_util::server::H3Acceptor;
@@ -38,27 +39,97 @@
 //! [`h3-util`]: https://crates.io/crates/h3-util
 //! [`SharedExec`]: h3_util::executor::SharedExec
 
-use std::future::Future;
+use std::{future::Future, marker::PhantomData};
 
-use axum::body::Bytes;
-use h3_util::{server::H3Acceptor, server_body::H3IncomingServer};
-use hyper::{Request, Response, body::Body, rt::Executor};
+use axum::{body::Bytes, extract::ConnectInfo};
+use h3::{error::Code, quic::OpenStreams};
+use h3_util::{
+    server::{H3Acceptor, H3Connected, H3IncomingAcceptor},
+    server_body::H3IncomingServer,
+};
+use hyper::{Request, Response, body::Body, http::Extensions, rt::Executor};
+
+/// Where [`serve_inner`] gets its connections from, and what it attaches to
+/// each request on them.
+trait ConnSource {
+    type AC: H3Acceptor;
+    /// Per-connection value attached to each request on the connection.
+    type Info: Clone + Send + Sync + 'static;
+
+    /// The next connection, or `None` once the acceptor is done.
+    async fn next(
+        &mut self,
+    ) -> Result<Option<(<Self::AC as H3Acceptor>::CONN, Self::Info)>, h3_util::Error>;
+
+    /// Attaches `info` to a request's extensions.
+    fn attach(info: &Self::Info, extensions: &mut Extensions);
+}
+
+/// Connections from an [`H3Acceptor`], with nothing attached.
+struct Plain<AC>(AC);
+
+impl<AC: H3Acceptor> ConnSource for Plain<AC> {
+    type AC = AC;
+    type Info = ();
+
+    async fn next(&mut self) -> Result<Option<(AC::CONN, ())>, h3_util::Error> {
+        Ok(self.0.accept().await?.map(|conn| (conn, ())))
+    }
+
+    fn attach(_: &(), _: &mut Extensions) {}
+}
+
+/// Connections from an [`H3IncomingAcceptor`], with a [`ConnectInfo<C>`]
+/// attached.
+struct WithConnectInfo<AC, C>(AC, PhantomData<fn() -> C>);
+
+impl<AC, C> ConnSource for WithConnectInfo<AC, C>
+where
+    AC: H3IncomingAcceptor,
+    C: H3Connected<AC::Incoming>,
+{
+    type AC = AC;
+    type Info = ConnectInfo<C>;
+
+    async fn next(&mut self) -> Result<Option<(AC::CONN, ConnectInfo<C>)>, h3_util::Error> {
+        loop {
+            let Some((mut conn, incoming)) = self.0.accept_incoming().await? else {
+                return Ok(None);
+            };
+            match C::connect_info(&incoming) {
+                Ok(info) => return Ok(Some((conn, ConnectInfo(info)))),
+                Err(e) => {
+                    // Close this connection only; keep accepting others.
+                    // Close it explicitly rather than just dropping it: a
+                    // dropped quinn connection closes with code 0, which is
+                    // not an HTTP/3 error code, and an msquic-async one stays
+                    // open while another clone of its handle lives (e.g. one
+                    // sent on the acceptor's channel).
+                    tracing::warn!("connect info failed, closing connection: {e}");
+                    conn.close(Code::H3_INTERNAL_ERROR, b"connect info failed");
+                }
+            }
+        }
+    }
+
+    fn attach(info: &ConnectInfo<C>, extensions: &mut Extensions) {
+        extensions.insert(info.clone());
+    }
+}
 
 /// Accept each connection from acceptor, then for each connection
 /// accept each request. Spawn a task to handle each request.
-async fn serve_inner<AC, F>(
+async fn serve_inner<S, F>(
     svc: axum::Router,
     executor: &h3_util::executor::SharedExec,
-    mut acceptor: AC,
+    mut acceptor: S,
     signal: F,
 ) -> Result<(), h3_util::Error>
 where
-    AC: H3Acceptor,
+    S: ConnSource,
     F: Future<Output = ()>,
 {
-    let svc = tower::ServiceBuilder::new()
-        //.add_extension(Arc::new(ConnInfo { addr, certificates }))
-        .service(svc);
+    let svc = tower::ServiceBuilder::new().service(svc);
 
     // TODO: tonic body is wrapped? Is it for error to status conversion?
     // use tower::ServiceExt;
@@ -75,7 +146,7 @@ where
         tracing::trace!("loop");
         // get the next stream to run http on
         let conn = tokio::select! {
-            res = acceptor.accept() =>{
+            res = acceptor.next() =>{
                 match res{
                 Ok(x) => x,
                 Err(e) => {
@@ -90,7 +161,7 @@ where
             }
         };
 
-        let Some(conn) = conn else {
+        let Some((conn, info)) = conn else {
             tracing::trace!("acceptor end of conn");
             return Ok(());
         };
@@ -125,15 +196,19 @@ where
                     }
                 };
                 let h_svc_cp = h_svc_cp.clone();
+                let info = info.clone();
                 executor_clone.execute(async move {
-                    let (req, stream) = match resolver.resolve_request().await {
+                    let (mut req, stream) = match resolver.resolve_request().await {
                         Ok(req) => req,
                         Err(e) => {
                             tracing::warn!("fail resolve request {e:#?}");
                             return;
                         }
                     };
-                    if let Err(e) = serve_request::<AC, _, _>(req, stream, h_svc_cp.clone()).await {
+                    S::attach(&info, req.extensions_mut());
+                    if let Err(e) =
+                        serve_request::<S::AC, _, _>(req, stream, h_svc_cp.clone()).await
+                    {
                         tracing::warn!("server request failed: {}", e);
                     }
                 });
@@ -215,7 +290,7 @@ impl H3Router {
         AC: H3Acceptor,
         F: Future<Output = ()>,
     {
-        serve_inner(self.inner, &self.executor, acceptor, signal).await
+        serve_inner(self.inner, &self.executor, Plain(acceptor), signal).await
     }
 
     /// Runs all services on acceptor
@@ -224,6 +299,72 @@ impl H3Router {
         AC: H3Acceptor,
     {
         self.serve_with_shutdown(acceptor, async {
+            // never returns
+            futures::future::pending().await
+        })
+        .await
+    }
+
+    /// Runs the service on acceptor until shutdown, attaching
+    /// [`ConnectInfo<C>`] to every request.
+    ///
+    /// For each accepted connection, `C` is built once from the backend's
+    /// handle to it with [`H3Connected::connect_info`] and then cloned into
+    /// each request on that connection, where handlers read it with axum's
+    /// [`ConnectInfo`] extractor. A connection for which `connect_info`
+    /// fails is closed with `H3_INTERNAL_ERROR`; the server keeps accepting
+    /// others.
+    ///
+    /// `C` can be [`std::net::SocketAddr`] for the peer's address, or your
+    /// own type implementing [`H3Connected`]. QUIC connections can migrate,
+    /// so a `SocketAddr` records the address at accept time; see
+    /// [`H3Connected`] for reading the current one.
+    ///
+    /// ```no_run
+    /// use std::net::SocketAddr;
+    ///
+    /// use axum::{extract::ConnectInfo, routing::get, Router};
+    /// use axum_h3::H3Router;
+    /// use h3_util::server::{H3Connected, H3IncomingAcceptor};
+    ///
+    /// async fn handler(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> String {
+    ///     format!("hello, {addr}")
+    /// }
+    ///
+    /// async fn serve<A>(acceptor: A) -> Result<(), h3_util::Error>
+    /// where
+    ///     A: H3IncomingAcceptor,
+    ///     SocketAddr: H3Connected<A::Incoming>,
+    /// {
+    ///     let app = Router::new().route("/", get(handler));
+    ///     H3Router::from(app)
+    ///         .serve_with_connect_info::<SocketAddr, _>(acceptor)
+    ///         .await
+    /// }
+    /// # use seera_axum_h3 as axum_h3;
+    /// ```
+    pub async fn serve_with_connect_info_and_shutdown<C, AC, F>(
+        self,
+        acceptor: AC,
+        signal: F,
+    ) -> Result<(), h3_util::Error>
+    where
+        AC: H3IncomingAcceptor,
+        C: H3Connected<AC::Incoming>,
+        F: Future<Output = ()>,
+    {
+        let source = WithConnectInfo::<AC, C>(acceptor, PhantomData);
+        serve_inner(self.inner, &self.executor, source, signal).await
+    }
+
+    /// Runs the service on acceptor, attaching [`ConnectInfo<C>`] to every
+    /// request. See [`H3Router::serve_with_connect_info_and_shutdown`].
+    pub async fn serve_with_connect_info<C, AC>(self, acceptor: AC) -> Result<(), h3_util::Error>
+    where
+        AC: H3IncomingAcceptor,
+        C: H3Connected<AC::Incoming>,
+    {
+        self.serve_with_connect_info_and_shutdown::<C, AC, _>(acceptor, async {
             // never returns
             futures::future::pending().await
         })

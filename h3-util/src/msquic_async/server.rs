@@ -1,8 +1,10 @@
+use std::net::SocketAddr;
+
 use h3_msquic_async::msquic_async;
 use hyper::body::Bytes;
 use tokio::sync::mpsc;
 
-use crate::server::H3Acceptor;
+use crate::server::{Accepted, H3Acceptor, H3Connected, H3IncomingAcceptor};
 
 pub struct H3MsQuicAsyncAcceptor {
     listener: msquic_async::Listener,
@@ -31,16 +33,31 @@ impl H3Acceptor for H3MsQuicAsyncAcceptor {
     type BS = h3_msquic_async::BidiStream<Bytes>;
 
     async fn accept(&mut self) -> Result<Option<Self::CONN>, crate::Error> {
+        Ok(self.accept_incoming().await?.map(|(conn, _)| conn))
+    }
+}
+
+impl H3IncomingAcceptor for H3MsQuicAsyncAcceptor {
+    type Incoming = msquic_async::Connection;
+
+    async fn accept_incoming(&mut self) -> Result<Option<Accepted<Self>>, crate::Error> {
         match self.listener.accept().await {
             Ok(conn) => {
                 if let Some(sender) = self.conn_sender.as_ref() {
                     sender.send(conn.clone()).await?;
                 }
-                let h3_conn = h3_msquic_async::Connection::new(conn);
-                Ok(Some(h3_conn))
+                let h3_conn = h3_msquic_async::Connection::new(conn.clone());
+                Ok(Some((h3_conn, conn)))
             }
             Err(msquic_async::ListenError::Finished) => Ok(None),
             Err(e) => Err(Box::new(e)),
         }
+    }
+}
+
+/// The peer's address when the connection was accepted.
+impl H3Connected<msquic_async::Connection> for SocketAddr {
+    fn connect_info(conn: &msquic_async::Connection) -> Result<Self, crate::Error> {
+        Ok(conn.get_remote_addr()?)
     }
 }

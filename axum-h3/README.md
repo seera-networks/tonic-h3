@@ -39,8 +39,8 @@ The concrete QUIC backend is chosen through `seera-h3-util`'s cargo features:
 
 ```toml
 [dependencies]
-axum-h3 = { package = "seera-axum-h3", version = "0.0.7-p1" }
-h3-util = { package = "seera-h3-util", version = "0.0.7-p1", default-features = false, features = ["quinn"] }
+axum-h3 = { package = "seera-axum-h3", version = "0.0.7-p2" }
+h3-util = { package = "seera-h3-util", version = "0.0.7-p3", default-features = false, features = ["quinn"] }
 ```
 
 Renaming the dependencies to `axum-h3` and `h3-util` keeps the `axum_h3::` and `h3_util::` paths of upstream code working, as in the example below.
@@ -58,3 +58,23 @@ async fn serve<A: H3Acceptor>(acceptor: A) -> Result<(), h3_util::Error> {
 ```
 
 See [tests](../tonic-h3-tests/src/axum.rs) for runnable examples.
+
+### Connection info
+
+`serve_with_connect_info` attaches axum's `ConnectInfo<C>` to every request, as `into_make_service_with_connect_info` does for TCP. `C` is built once per connection from the backend's own handle to it (`quinn::Connection` or `msquic_async::Connection`) through `h3_util::server::H3Connected`. `std::net::SocketAddr` implements it for the peer's address; implement it for your own type to record something else.
+
+```rust,ignore
+use std::net::SocketAddr;
+use axum::extract::ConnectInfo;
+
+async fn handler(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> String {
+    format!("hello, {addr}")
+}
+
+let app = Router::new().route("/", get(handler));
+H3Router::from(app)
+    .serve_with_connect_info::<SocketAddr, _>(acceptor) // e.g. H3QuinnAcceptor
+    .await?;
+```
+
+QUIC connections can migrate to a new path, so a `SocketAddr` records the address at accept time. To read the current one, implement `H3Connected` for a type that keeps a clone of the connection handle (see [the tests](tests/connect_info.rs)).
