@@ -1,6 +1,6 @@
 [package]
 name = "seera-axum-h3"
-version = "0.0.7-p1"
+version = "0.0.7-p2"
 edition.workspace = true
 license = "MIT"
 authors = ["youyuanwu@outlook.com", "SEERA Networks"]
@@ -14,7 +14,7 @@ readme = "README.md"
 test = false
 
 [dependencies]
-axum.workspace = true
+axum = { workspace = true, features = ["tokio"] }
 tokio = { workspace = true, features = ["macros"] }
 h3-util.workspace = true
 hyper-util.workspace = true
@@ -23,3 +23,12 @@ tower.workspace = true
 h3.workspace = true
 hyper.workspace = true
 futures.workspace = true
+[dev-dependencies]
+h3-util = { workspace = true, features = ["quinn"] }
+# need to enable rustls
+quinn = { workspace = true, default-features = false, features = ["aws-lc-rs", "rustls-aws-lc-rs", "runtime-tokio", "log"] }
+rustls.workspace = true
+rcgen.workspace = true
+tokio = { workspace = true, features = ["full"] }
+http.workspace = true
+http-body-util.workspace = true
