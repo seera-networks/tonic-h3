@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "msquic-async"
-version = "0.6.1"
+version = "0.6.3"
 dependencies = [
  "bytes",
  "futures-io",
@@ -2958,7 +2958,7 @@ dependencies = [
 
 [[package]]
 name = "seera-h3-util"
-version = "0.0.7-p3"
+version = "0.0.7-p4"
 dependencies = [
  "bytes",
  "futures",
@@ -2967,6 +2967,7 @@ dependencies = [
  "hyper-util",
  "msquic-h3",
  "quiche-h3",
+ "rcgen",
  "s2n-quic",
  "seera-h3",
  "seera-h3-quinn",
@@ -2977,7 +2978,7 @@ dependencies = [
 
 [[package]]
 name = "seera-msquic"
-version = "2.7.0-beta"
+version = "2.7.0-beta2"
 dependencies = [
  "bitflags",
  "c-types 6.0.0",

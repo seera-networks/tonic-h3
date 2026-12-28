@@ -1,6 +1,6 @@
 [package]
 name = "seera-h3-util"
-version = "0.0.7-p3"
+version = "0.0.7-p4"
 edition.workspace = true
 authors = ["youyuanwu@outlook.com", "SEERA Networks"]
 description = "Fork of h3-util (h3 utilities for tonic-h3) built on seera-h3, with an msquic-async backend"
@@ -37,3 +37,7 @@ h3-msquic-async = { workspace = true, optional = true }
 msquic-h3 = { workspace = true, optional = true }
 s2n-quic = { workspace = true, optional = true }
 quiche-h3 = { workspace = true, optional = true }
+
+[dev-dependencies]
+rcgen.workspace = true
+tokio = { workspace = true, features = ["full"] }

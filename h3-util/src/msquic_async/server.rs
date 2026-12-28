@@ -12,6 +12,7 @@ pub struct H3MsQuicAsyncAcceptor {
 }
 
 impl H3MsQuicAsyncAcceptor {
+    /// Accepts connections from `listener`.
     pub fn new(listener: msquic_async::Listener) -> Self {
         Self {
             listener,
@@ -21,6 +22,30 @@ impl H3MsQuicAsyncAcceptor {
 
     pub fn with_channel(mut self, sender: mpsc::Sender<msquic_async::Connection>) -> Self {
         self.conn_sender = Some(sender);
+        self
+    }
+
+    /// Whether to honour the `SSLKEYLOGFILE` environment variable. Off unless
+    /// this is called with `true`.
+    ///
+    /// When allowed and the variable names a file, the TLS secrets of every
+    /// connection accepted from then on are appended to it in the NSS key log
+    /// format, so that captured traffic can be decrypted (e.g. with
+    /// Wireshark). The variable is read here, once. A file this creates is
+    /// readable by its owner only on Unix. If a key log file is already set
+    /// on the listener, that one stays in use.
+    ///
+    /// **Anyone who can read the file can decrypt the traffic**, which is why
+    /// this has to be asked for: keep it to debugging.
+    pub fn allow_sslkeylogfile(self, allow: bool) -> Self {
+        if allow && let Some(file) = super::sslkeylog_file() {
+            match self.listener.set_sslkeylog_file(file) {
+                Ok(()) => {}
+                // The caller set one already; theirs wins.
+                Err(msquic_async::ListenError::SslKeyLogFileAlreadySet) => {}
+                Err(e) => tracing::warn!("cannot set SSLKEYLOGFILE on the listener: {e}"),
+            }
+        }
         self
     }
 }
