@@ -1,5 +1,6 @@
-//! `SSLKEYLOGFILE` with the msquic-async backend: the acceptor and the
-//! connector both append their connections' TLS secrets to the file it names.
+//! `SSLKEYLOGFILE` with the msquic-async backend: once allowed, the acceptor
+//! and the connector both append their connections' TLS secrets to the file
+//! it names; without `allow_sslkeylogfile(true)` nothing is written.
 //!
 //! One test in this binary only: it sets the process environment.
 #![cfg(feature = "msquic-async")]
@@ -28,13 +29,16 @@ fn configuration(reg: &msquic_async::Registration) -> msquic::Configuration {
     .unwrap()
 }
 
-/// Waits until `path` holds a key log line for a 1-RTT secret, and returns
-/// its contents; `None` if that does not happen within a few seconds.
-async fn wait_for_secrets(path: &Path) -> Option<String> {
+/// Waits until `done` holds for the contents of `path`, and returns them;
+/// `None` if that does not happen within a few seconds.
+///
+/// msquic-async writes each key log line in several writes, so a read can
+/// land in the middle of one: `done` has to look for complete lines.
+async fn wait_for(path: &Path, done: impl Fn(&str) -> bool) -> Option<String> {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let log = std::fs::read_to_string(path).unwrap_or_default();
-            if log.contains("CLIENT_TRAFFIC_SECRET_0 ") {
+            if done(&log) {
                 return log;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -42,6 +46,15 @@ async fn wait_for_secrets(path: &Path) -> Option<String> {
     })
     .await
     .ok()
+}
+
+/// Whether `log` holds a connection's secrets in full: the last line written
+/// for one, `SERVER_TRAFFIC_SECRET_0`, through to its newline.
+fn has_complete_secrets(log: &str) -> bool {
+    log.ends_with('\n')
+        && log
+            .lines()
+            .any(|line| line.starts_with("SERVER_TRAFFIC_SECRET_0 "))
 }
 
 #[tokio::test]
@@ -78,19 +91,20 @@ async fn sslkeylogfile_gets_client_and_server_secrets() {
         .unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    // The acceptor reads SSLKEYLOGFILE when it is made, the connector each
-    // time it connects, so each side can be pointed at a file of its own.
+    // The acceptor reads SSLKEYLOGFILE when it is allowed to, the connector
+    // each time it connects, so each side can be pointed at a file of its own.
     // SAFETY: the only test in this binary, so no other thread reads the
     // environment meanwhile.
     unsafe { std::env::set_var("SSLKEYLOGFILE", &server_log) };
-    let mut acceptor = H3MsQuicAsyncAcceptor::new(listener);
+    let mut acceptor = H3MsQuicAsyncAcceptor::new(listener).allow_sslkeylogfile(true);
     unsafe { std::env::set_var("SSLKEYLOGFILE", &client_log) };
 
     let serving = tokio::spawn(async move {
-        let conn = acceptor.accept().await.unwrap().unwrap();
-        // Hold the connection until the test is done with it.
-        tokio::time::sleep(Duration::from_secs(10)).await;
-        drop(conn);
+        // Hold every connection until the test is done with them.
+        let mut conns = Vec::new();
+        while let Ok(Some(conn)) = acceptor.accept().await {
+            conns.push(conn);
+        }
     });
 
     // Client. Certificate validation is off: this is about the key log, and
@@ -102,32 +116,77 @@ async fn sslkeylogfile_gets_client_and_server_secrets() {
                 .set_credential_flags(msquic::CredentialFlags::NO_CERTIFICATE_VALIDATION),
         )
         .unwrap();
-    let connector = H3MsQuicAsyncConnector::new(
-        format!("https://127.0.0.1:{port}").parse().unwrap(),
-        Arc::new(client_config),
-        None,
-        false,
-        Arc::new(reg),
-    );
-    let conn = connector.connect().await.unwrap();
+    let client_config = Arc::new(client_config);
+    let reg = Arc::new(reg);
+    let connector = |allow| {
+        H3MsQuicAsyncConnector::new(
+            format!("https://127.0.0.1:{port}").parse().unwrap(),
+            client_config.clone(),
+            None,
+            false,
+            reg.clone(),
+        )
+        .allow_sslkeylogfile(allow)
+    };
+
+    // Not allowed (the default): the variable is set, but nothing is written.
+    let not_allowed = connector(false);
+    let conn_not_allowed = not_allowed.connect().await.unwrap();
+    let written_without_opt_in = client_log.exists();
+
+    // Allowed.
+    let allowed = connector(true);
+    let conn_allowed = allowed.connect().await.unwrap();
     unsafe { std::env::remove_var("SSLKEYLOGFILE") };
 
-    let client_secrets = wait_for_secrets(&client_log).await;
-    let server_secrets = wait_for_secrets(&server_log).await;
+    let client_secrets = wait_for(&client_log, has_complete_secrets).await;
+    #[cfg(unix)]
+    let client_log_mode = {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(&client_log)
+            .map(|m| m.permissions().mode() & 0o777)
+            .ok()
+    };
+    // The server log holds both connections; the allowed one's lines are the
+    // same on both ends.
+    let server_secrets = match &client_secrets {
+        Some(client) => wait_for(&server_log, |log| log.contains(client.as_str())).await,
+        None => None,
+    };
 
     // Close everything before the registration goes: dropping it waits for
-    // every listener and connection opened on it. The aborted task only drops
+    // every listener, connection and configuration opened on it. The aborted task only drops
     // the acceptor (and with it the listener) once it is awaited.
-    drop(conn);
+    drop(conn_not_allowed);
+    drop(conn_allowed);
     serving.abort();
     let _ = serving.await;
-    drop(connector);
+    drop(not_allowed);
+    drop(allowed);
+    // The configuration before the registration it was opened on.
+    drop(client_config);
+    drop(reg);
     let _ = std::fs::remove_dir_all(&dir);
 
     // Checked only now: a panic above would leave the server task holding the
     // listener while the registration is dropped, and hang instead of fail.
+    assert!(
+        !written_without_opt_in,
+        "SSLKEYLOGFILE was written without allow_sslkeylogfile(true)"
+    );
     let client_secrets = client_secrets.expect("no TLS secrets from the client");
-    let server_secrets = server_secrets.expect("no TLS secrets from the server");
-    // Both ends of one connection log the same secrets.
-    assert_eq!(client_secrets, server_secrets);
+    assert!(
+        server_secrets.is_some(),
+        "the server's key log lacks the client's secrets"
+    );
+    // One connection's worth: written once, by the allowed connection.
+    assert_eq!(
+        client_secrets
+            .lines()
+            .filter(|line| line.starts_with("SERVER_TRAFFIC_SECRET_0 "))
+            .count(),
+        1
+    );
+    #[cfg(unix)]
+    assert_eq!(client_log_mode, Some(0o600), "key log readable by others");
 }
