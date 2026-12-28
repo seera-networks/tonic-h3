@@ -112,6 +112,11 @@ pub type PeerCertificateCallback = Arc<
 >;
 
 impl H3MsQuicAsyncConnector {
+    /// Connects to `uri`.
+    ///
+    /// If the `SSLKEYLOGFILE` environment variable names a file when a
+    /// connection is made, that connection's TLS secrets are appended to it,
+    /// the QMUX fallback connection's included.
     pub fn new(
         uri: Uri,
         config: Arc<msquic::Configuration>,
@@ -219,6 +224,7 @@ impl H3Connector for H3MsQuicAsyncConnector {
     type BS = h3_msquic_async::BidiStream<Bytes>;
     async fn connect(&self) -> Result<Self::CONN, crate::Error> {
         let conn = msquic_async::Connection::new(self.reg.as_ref().unwrap())?;
+        super::set_sslkeylog_file(&conn);
         // First, so that every path this connection ever opens for itself is
         // decided with them in place --
         // [`with_local_address_policies`](Self::with_local_address_policies)
@@ -345,6 +351,7 @@ impl H3Connector for H3MsQuicAsyncConnector {
                     return Err(e.into());
                 }
                 let conn = msquic_async::Connection::new_qmux(self.reg.as_ref().unwrap())?;
+                super::set_sslkeylog_file(&conn);
                 // The fallback connection is a different one, so it needs the
                 // callback too -- otherwise a peer that makes the first attempt
                 // fail gets an unchecked handshake on the second.

@@ -12,7 +12,21 @@ pub struct H3MsQuicAsyncAcceptor {
 }
 
 impl H3MsQuicAsyncAcceptor {
+    /// Accepts connections from `listener`.
+    ///
+    /// If the `SSLKEYLOGFILE` environment variable names a file, the TLS
+    /// secrets of every connection accepted from then on are appended to it,
+    /// unless a key log file is already set on the listener, which then
+    /// stays in use.
     pub fn new(listener: msquic_async::Listener) -> Self {
+        if let Some(file) = super::sslkeylog_file() {
+            match listener.set_sslkeylog_file(file) {
+                Ok(()) => {}
+                // The caller set one already; theirs wins.
+                Err(msquic_async::ListenError::SslKeyLogFileAlreadySet) => {}
+                Err(e) => tracing::warn!("cannot set SSLKEYLOGFILE on the listener: {e}"),
+            }
+        }
         Self {
             listener,
             conn_sender: None,
