@@ -35,8 +35,9 @@ impl H3MsQuicAsyncAcceptor {
     /// key log file is already set on the listener, that one stays in use.
     ///
     /// On Unix the file is not used unless it is a regular file owned by the
-    /// effective user, with no group or other permissions, and the path is
-    /// not a symbolic link; a file this creates is mode 0600. A file that is
+    /// effective user, with no group or other permissions and no other hard
+    /// link, and the path is not a symbolic link; a file this creates is mode
+    /// 0600. A file that is
     /// refused is logged, and no secrets are written.
     ///
     /// **Anyone who can read the file can decrypt the traffic**, which is why

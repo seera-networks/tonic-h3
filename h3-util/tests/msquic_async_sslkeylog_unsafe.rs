@@ -1,6 +1,7 @@
 //! `SSLKEYLOGFILE` naming a file it is not safe to write TLS secrets to, with
-//! the msquic-async backend: a symbolic link (to a file or dangling), a FIFO,
-//! or a file others can read. Allowed or not, none of them is written to.
+//! the msquic-async backend: a symbolic link (to a file or dangling), a hard
+//! link, a FIFO, or a file others can read. Allowed or not, none of them is
+//! written to.
 //!
 //! One test in this binary only: it sets the process environment.
 #![cfg(all(unix, feature = "msquic-async"))]
@@ -92,6 +93,12 @@ async fn sslkeylogfile_refuses_unsafe_files() {
         .custom_flags(libc::O_NONBLOCK)
         .open(&fifo_read)
         .unwrap();
+    // A hard link to another of the user's files, which passes every other
+    // check. Once the link is gone, that file is fine on its own.
+    let hard_original = dir.join("hard-original.keylog");
+    write_file(&hard_original, marker, 0o600);
+    let hard = dir.join("hard.keylog");
+    std::fs::hard_link(&hard_original, &hard).unwrap();
     // The control: a path that is fine, which shows that secrets are written.
     let control = dir.join("control.keylog");
 
@@ -174,7 +181,7 @@ async fn sslkeylogfile_refuses_unsafe_files() {
     // handshake, so they are all in by the time `connect` returns.
     let mut connectors = Vec::new();
     let mut conns = Vec::new();
-    for path in [&link, &dangling, &shared, &fifo_read, &control] {
+    for path in [&link, &dangling, &hard, &shared, &fifo_read, &control] {
         let connector = connector(path);
         conns.push(connector.connect().await.unwrap());
         connectors.push(connector);
@@ -183,6 +190,13 @@ async fn sslkeylogfile_refuses_unsafe_files() {
         conns.push(connector.connect().await.unwrap());
         connectors.push(connector);
     }
+    // Read before the link goes, then the original file on its own.
+    let hard_original_log = std::fs::read_to_string(&hard_original).unwrap();
+    std::fs::remove_file(&hard).unwrap();
+    let alone = connector(&hard_original);
+    conns.push(alone.connect().await.unwrap());
+    connectors.push(alone);
+    let hard_original_alone_log = std::fs::read_to_string(&hard_original).unwrap();
     // SAFETY: as in `set_keylog`.
     unsafe { std::env::remove_var("SSLKEYLOGFILE") };
     // The server writes its own when its side of the handshake completes,
@@ -223,6 +237,16 @@ async fn sslkeylogfile_refuses_unsafe_files() {
             .lines()
             .any(|line| line.starts_with("SERVER_TRAFFIC_SECRET_0 ")),
         "no TLS secrets in the control file, so the other checks prove nothing"
+    );
+    assert_eq!(
+        hard_original_log, marker,
+        "secrets written through a hard link"
+    );
+    assert!(
+        hard_original_alone_log
+            .lines()
+            .any(|line| line.starts_with("SERVER_TRAFFIC_SECRET_0 ")),
+        "the hard link's original was refused once on its own"
     );
     assert!(!blocked_on_fifo, "opening a FIFO nobody reads blocked");
     assert_eq!(link_target_log, marker, "secrets written through a link");
