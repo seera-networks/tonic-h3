@@ -27,7 +27,12 @@ pub use h3_msquic_async::msquic_async::LocalAddressPolicyAction;
 /// - it must be a regular file: a FIFO or device is refused, and opening one
 ///   does not block;
 /// - it must be owned by the effective user and have no group or other
-///   permission bits. A file this creates is mode 0600.
+///   permission bits. A file this creates is mode 0600;
+/// - it must have exactly one link, so that a hard link planted at the path
+///   cannot append the secrets to another of the user's files.
+///
+/// The open also passes `O_NOCTTY`, so that naming a terminal cannot make it
+/// the controlling terminal before it is refused.
 fn sslkeylog_file() -> Option<std::fs::File> {
     let path = std::env::var_os("SSLKEYLOGFILE").filter(|path| !path.is_empty())?;
     match open_sslkeylog_file(std::path::Path::new(&path)) {
@@ -50,10 +55,12 @@ fn open_sslkeylog_file(path: &std::path::Path) -> std::io::Result<std::fs::File>
         use std::os::unix::fs::OpenOptionsExt;
         // O_NOFOLLOW fails on a link in the last component, including a
         // dangling one that O_CREAT would otherwise create the target of.
-        // O_NONBLOCK keeps a FIFO from blocking the open; it is refused below.
+        // O_NONBLOCK keeps a FIFO from blocking the open, and O_NOCTTY keeps
+        // a terminal from becoming the controlling one; both are refused
+        // below.
         options
             .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
     }
     let file = options.open(path)?;
     #[cfg(unix)]
@@ -80,6 +87,14 @@ fn open_sslkeylog_file(path: &std::path::Path) -> std::io::Result<std::fs::File>
                     "mode {:o} lets others in; it must be 0600 or stricter",
                     meta.mode() & 0o7777
                 ),
+            ));
+        }
+        // A hard link shares the file it was made to: the checks above hold
+        // for that file, but it is not the one the path is meant to name.
+        if meta.nlink() != 1 {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                format!("has {} links; it must have exactly one", meta.nlink()),
             ));
         }
     }
