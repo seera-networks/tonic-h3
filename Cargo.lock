@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "msquic-async"
-version = "0.6.4"
+version = "0.6.3"
 dependencies = [
  "bytes",
  "futures-io",
@@ -2979,7 +2979,7 @@ dependencies = [
 
 [[package]]
 name = "seera-msquic"
-version = "2.7.0-beta3"
+version = "2.7.0-beta2"
 dependencies = [
  "bitflags",
  "c-types 6.0.0",
