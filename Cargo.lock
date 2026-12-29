@@ -2965,6 +2965,7 @@ dependencies = [
  "h3-msquic-async",
  "hyper",
  "hyper-util",
+ "libc",
  "msquic-h3",
  "quiche-h3",
  "rcgen",

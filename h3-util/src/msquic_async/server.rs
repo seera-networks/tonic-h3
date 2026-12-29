@@ -31,9 +31,13 @@ impl H3MsQuicAsyncAcceptor {
     /// When allowed and the variable names a file, the TLS secrets of every
     /// connection accepted from then on are appended to it in the NSS key log
     /// format, so that captured traffic can be decrypted (e.g. with
-    /// Wireshark). The variable is read here, once. A file this creates is
-    /// readable by its owner only on Unix. If a key log file is already set
-    /// on the listener, that one stays in use.
+    /// Wireshark). The variable is read and the file opened here, once. If a
+    /// key log file is already set on the listener, that one stays in use.
+    ///
+    /// On Unix the file is not used unless it is a regular file owned by the
+    /// effective user, with no group or other permissions, and the path is
+    /// not a symbolic link; a file this creates is mode 0600. A file that is
+    /// refused is logged, and no secrets are written.
     ///
     /// **Anyone who can read the file can decrypt the traffic**, which is why
     /// this has to be asked for: keep it to debugging.

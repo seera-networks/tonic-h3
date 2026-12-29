@@ -91,8 +91,8 @@ async fn sslkeylogfile_gets_client_and_server_secrets() {
         .unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    // The acceptor reads SSLKEYLOGFILE when it is allowed to, the connector
-    // each time it connects, so each side can be pointed at a file of its own.
+    // The acceptor and the connector each read SSLKEYLOGFILE when they are
+    // allowed to, so each side can be pointed at a file of its own.
     // SAFETY: the only test in this binary, so no other thread reads the
     // environment meanwhile.
     unsafe { std::env::set_var("SSLKEYLOGFILE", &server_log) };

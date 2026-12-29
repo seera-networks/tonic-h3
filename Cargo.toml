@@ -4,6 +4,7 @@ members = [ "tonic-h3", "tonic-h3-tests", "h3-util", "axum-h3", "tests/bench"]
 package.edition = "2024"
 
 [workspace.dependencies]
+libc = "0.2"
 futures = "0.3"
 h3 = { package = "seera-h3", version = "0.0.9-p1" }
 h3-quinn = { package = "seera-h3-quinn", version = "0.0.11-p1" }

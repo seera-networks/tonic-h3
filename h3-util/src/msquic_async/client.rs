@@ -87,7 +87,8 @@ pub struct H3MsQuicAsyncConnector {
     peer_certificate: Option<PeerCertificateCallback>,
     preferred_family: Option<AddressFamily>,
     local_address_policies: Vec<(SocketAddr, u8, LocalAddressPolicyAction)>,
-    allow_sslkeylogfile: bool,
+    /// The `SSLKEYLOGFILE` file, opened by `allow_sslkeylogfile(true)`.
+    sslkeylog_file: Option<Arc<std::fs::File>>,
 }
 
 /// Called during the handshake with the peer's certificate, before this
@@ -131,23 +132,32 @@ impl H3MsQuicAsyncConnector {
             peer_certificate: None,
             preferred_family: None,
             local_address_policies: Vec::new(),
-            allow_sslkeylogfile: false,
+            sslkeylog_file: None,
         }
     }
 
     /// Whether to honour the `SSLKEYLOGFILE` environment variable. Off unless
     /// this is called with `true`.
     ///
-    /// When allowed and the variable names a file at the time a connection is
-    /// made, that connection's TLS secrets are appended to it in the NSS key
-    /// log format, the QMUX fallback connection's included, so that captured
-    /// traffic can be decrypted (e.g. with Wireshark). A file this creates is
-    /// readable by its owner only on Unix.
+    /// When allowed and the variable names a file, the TLS secrets of every
+    /// connection made from then on are appended to it in the NSS key log
+    /// format, the QMUX fallback connection's included, so that captured
+    /// traffic can be decrypted (e.g. with Wireshark). The variable is read
+    /// and the file opened here, once; clones of this connector share it.
+    ///
+    /// On Unix the file is not used unless it is a regular file owned by the
+    /// effective user, with no group or other permissions, and the path is
+    /// not a symbolic link; a file this creates is mode 0600. A file that is
+    /// refused is logged, and no secrets are written.
     ///
     /// **Anyone who can read the file can decrypt the traffic**, which is why
     /// this has to be asked for: keep it to debugging.
     pub fn allow_sslkeylogfile(mut self, allow: bool) -> Self {
-        self.allow_sslkeylogfile = allow;
+        self.sslkeylog_file = if allow {
+            super::sslkeylog_file().map(Arc::new)
+        } else {
+            None
+        };
         self
     }
 
@@ -238,8 +248,8 @@ impl H3Connector for H3MsQuicAsyncConnector {
     type BS = h3_msquic_async::BidiStream<Bytes>;
     async fn connect(&self) -> Result<Self::CONN, crate::Error> {
         let conn = msquic_async::Connection::new(self.reg.as_ref().unwrap())?;
-        if self.allow_sslkeylogfile {
-            super::set_sslkeylog_file(&conn);
+        if let Some(file) = &self.sslkeylog_file {
+            super::set_sslkeylog_file(&conn, file);
         }
         // First, so that every path this connection ever opens for itself is
         // decided with them in place --
@@ -367,8 +377,8 @@ impl H3Connector for H3MsQuicAsyncConnector {
                     return Err(e.into());
                 }
                 let conn = msquic_async::Connection::new_qmux(self.reg.as_ref().unwrap())?;
-                if self.allow_sslkeylogfile {
-                    super::set_sslkeylog_file(&conn);
+                if let Some(file) = &self.sslkeylog_file {
+                    super::set_sslkeylog_file(&conn, file);
                 }
                 // The fallback connection is a different one, so it needs the
                 // callback too -- otherwise a peer that makes the first attempt
